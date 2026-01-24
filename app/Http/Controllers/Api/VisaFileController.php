@@ -3,68 +3,83 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
 use App\Models\VisaDossier;
 use App\Models\VisaFile;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 class VisaFileController extends Controller
 {
     /**
-     * Upload a file for a specific VisaDossier
+     * Liste des fichiers d'un dossier
      */
-    public function store(Request $request, $dossierId)
+    public function index(VisaDossier $dossier)
     {
-        // Vérifier que le dossier existe
-        $dossier = VisaDossier::find($dossierId);
-        if (!$dossier) {
-            return response()->json(['error' => 'Dossier not found'], 404);
-        }
+        $files = $dossier->files()->get()->map(function ($file) {
+            return [
+                'id'        => $file->id,
+                'file_name' => $file->original_name,
+                'url'       => url('storage/' . str_replace('public/', '', $file->path)),
+                'size'      => $file->size,
+                'mime_type' => $file->mime_type,
+            ];
+        });
 
-        // Validation du fichier
+        return response()->json($files);
+    }
+
+    /**
+     * Upload d'un fichier pour un dossier
+     */
+    public function store(Request $request, VisaDossier $dossier)
+    {
+        //dd($dossier->id, $request->all(), $request->file('file'));
+        // Validation
         $request->validate([
-            'file' => 'required|file|max:4096|mimes:pdf,jpg,jpeg,png',
+            'file' => 'required|file|mimes:pdf,jpg,jpeg,png|max:4096', // 4MB max
         ]);
 
         $file = $request->file('file');
 
-        // Générer un nom unique
-        $filename = Str::uuid() . '.' . $file->getClientOriginalExtension();
-
-        // Stocker le fichier dans storage/app/uploads
-        $path = $file->storeAs('uploads', $filename);
+        // Stocker le fichier avec un nom unique
+        $path = $file->storeAs(
+            'visa_files',                // chemin relatif au disque
+            uniqid() . '_' . $file->getClientOriginalName(),
+            'public'                     // <-- spécifie le disque public
+        );
 
         // Créer l'enregistrement en DB
-        $visaFile = $dossier->files()->create([
-            'original_name' => $file->getClientOriginalName(),
-            'path' => $path,
-            'mime_type' => $file->getMimeType(),
-            'size' => $file->getSize(),
+        $visaFile = VisaFile::create([
+            'visa_dossier_id' => $dossier->id,
+            'original_name'   => $file->getClientOriginalName(),
+            'path'            => $path,
+            'mime_type'       => $file->getClientMimeType(),  // PDF, PNG, etc
+            'size'            => $file->getSize(),           // en bytes
         ]);
 
         return response()->json([
-            'message' => 'File uploaded successfully',
-            'file' => $visaFile
-        ]);
+            'id' => $visaFile->id,
+            'file_name' => $visaFile->original_name,
+            'url' => Storage::url($visaFile->path),
+            'size' => Storage::url($visaFile->size),
+        ], 201);
     }
 
     /**
-     * Delete a file
+     * Supprimer un fichier
      */
-    public function destroy($id)
+    public function destroy(VisaFile $file)
     {
-        $file = VisaFile::find($id);
-        if (!$file) {
-            return response()->json(['error' => 'File not found'], 404);
+        // Supprimer le fichier du disque
+        if (Storage::exists($file->path)) {
+            Storage::delete($file->path);
         }
 
-        // Supprimer le fichier physique
-        Storage::delete($file->path);
-
-        // Supprimer l'enregistrement en DB
+        // Supprimer en base
         $file->delete();
 
-        return response()->json(['message' => 'File deleted successfully']);
+        return response()->json([
+            'message' => 'File deleted successfully'
+        ]);
     }
 }
