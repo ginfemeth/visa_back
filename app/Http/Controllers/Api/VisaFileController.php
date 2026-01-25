@@ -33,7 +33,6 @@ class VisaFileController extends Controller
      */
     public function store(Request $request, VisaDossier $dossier)
     {
-        //dd($dossier->id, $request->all(), $request->file('file'));
         // Validation
         $request->validate([
             'file' => 'required|file|mimes:pdf,jpg,jpeg,png|max:4096', // 4MB max

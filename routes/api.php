@@ -19,4 +19,3 @@ Route::prefix('visa-dossiers')->group(function () {
 });
 
 Route::delete('visa-dossiers/files/{file}', [VisaFileController::class, 'destroy']);
-Route::get('/ping', fn () => response()->json(['ok' => true]));
